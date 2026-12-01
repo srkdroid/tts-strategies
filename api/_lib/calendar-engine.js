@@ -25,7 +25,16 @@ const DEFAULT_HOLIDAYS_2026 = {
     "2026-11-10": "Diwali-Balipratipada",
     "2026-11-24": "Prakash Gurpurb Sri Guru Nanak Dev",
     "2026-12-25": "Christmas",
-    "2027-01-26": "Republic Day"
+    "2027-01-26": "Republic Day",
+    "2027-03-10": "Id-ul-Fitr (Ramzan Eid) (Tentative)",
+    "2027-03-22": "Holi (Tentative)",
+    "2027-03-26": "Good Friday",
+    "2027-04-14": "Dr. Baba Saheb Ambedkar Jayanti",
+    "2027-04-15": "Ram Navami (Tentative)",
+    "2027-04-19": "Mahavir Jayanti (Tentative)",
+    "2027-05-17": "Bakri Id (Eid-ul-Zuha) (Tentative)",
+    "2027-06-16": "Muharram (Tentative)",
+    "2027-10-29": "Diwali (Tentative - Muhurat Trading)"
 };
 
 function getHolidayOrWeekend(date, holidays = DEFAULT_HOLIDAYS_2026) {

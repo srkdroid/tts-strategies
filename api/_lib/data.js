@@ -8,6 +8,19 @@ try {
     console.warn("Could not require strategies.js statically:", e.message);
 }
 
+const TENTATIVE_HOLIDAYS_2027 = {
+    "2027-01-26": "Republic Day",
+    "2027-03-10": "Id-ul-Fitr (Ramzan Eid) (Tentative)",
+    "2027-03-22": "Holi (Tentative)",
+    "2027-03-26": "Good Friday",
+    "2027-04-14": "Dr. Baba Saheb Ambedkar Jayanti",
+    "2027-04-15": "Ram Navami (Tentative)",
+    "2027-04-19": "Mahavir Jayanti (Tentative)",
+    "2027-05-17": "Bakri Id (Eid-ul-Zuha) (Tentative)",
+    "2027-06-16": "Muharram (Tentative)",
+    "2027-10-29": "Diwali (Tentative - Muhurat Trading)"
+};
+
 let seedHolidays = {};
 try {
     seedHolidays = require('../../holidays.js');
@@ -267,12 +280,28 @@ module.exports = async (req, res) => {
                 holidaysData = await runHolidaysMigration();
             }
 
-            // Ensure baseline 2027 Republic Day holiday is present if not yet in KV
-            if (holidaysData && typeof holidaysData === 'object' && !holidaysData['2027-01-26']) {
-                holidaysData['2027-01-26'] = 'Republic Day';
+            // One-time merge of tentative 2027 holidays into KV so admin edits later are preserved
+            if (holidaysData && typeof holidaysData === 'object') {
+                let seeded2027 = null;
                 try {
-                    await queryKV(['SET', 'holidays', JSON.stringify(holidaysData)]);
+                    seeded2027 = await queryKV(['GET', 'holidays:2027_tentative_v1']);
                 } catch (e) {}
+
+                if (!seeded2027) {
+                    let updatedHolidays = false;
+                    Object.entries(TENTATIVE_HOLIDAYS_2027).forEach(([dateStr, label]) => {
+                        if (!holidaysData[dateStr]) {
+                            holidaysData[dateStr] = label;
+                            updatedHolidays = true;
+                        }
+                    });
+                    try {
+                        if (updatedHolidays) {
+                            await queryKV(['SET', 'holidays', JSON.stringify(holidaysData)]);
+                        }
+                        await queryKV(['SET', 'holidays:2027_tentative_v1', '1']);
+                    } catch (e) {}
+                }
             }
         } catch (dbErr) {
             // Fallback to local files if database is not connected
