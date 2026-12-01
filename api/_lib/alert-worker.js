@@ -28,7 +28,8 @@ const DEFAULT_HOLIDAYS_2026 = {
     "2026-10-20": "Dussehra",
     "2026-11-10": "Diwali-Balipratipada",
     "2026-11-24": "Prakash Gurpurb Sri Guru Nanak Dev",
-    "2026-12-25": "Christmas"
+    "2026-12-25": "Christmas",
+    "2027-01-26": "Republic Day"
 };
 
 let marketHolidays = DEFAULT_HOLIDAYS_2026;

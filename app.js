@@ -131,23 +131,25 @@ function calculateExitDate(deployDate, expiryDate, exitRule) {
 // Main calculation engine to find all strategy deployments
 function calculateDeploymentsForRange(startDate, endDate) {
     let deployments = [];
-    
-    const startYear = startDate ? startDate.getFullYear() : 2026;
-    const startMonth = startDate ? Math.max(0, startDate.getMonth() - 1) : 4;
-    const endYear = endDate ? endDate.getFullYear() : 2026;
-    const endMonth = endDate ? Math.min(11, endDate.getMonth() + 1) : 11;
-    
+
+    const now = new Date();
+    const rangeStart = startDate ? new Date(startDate.getTime()) : new Date(now.getFullYear(), 0, 1);
+    const rangeEnd = endDate ? new Date(endDate.getTime()) : new Date(now.getFullYear() + 1, 11, 31);
+
+    // Extend expiry generation window across year boundaries (-1 month to +2 months)
+    // so late-December deployments for Jan/Feb expiries are never truncated.
+    const expStart = new Date(rangeStart.getFullYear(), rangeStart.getMonth() - 1, 1);
+    const expEnd = new Date(rangeEnd.getFullYear(), rangeEnd.getMonth() + 2, 1);
+
     // Generate expiries across the required date range
     let niftyExpiries = [];
     let sensexExpiries = [];
-    
-    for (let y = startYear; y <= endYear; y++) {
-        const mStart = (y === startYear) ? startMonth : 0;
-        const mEnd = (y === endYear) ? endMonth : 11;
-        for (let m = mStart; m <= mEnd; m++) {
-            niftyExpiries = niftyExpiries.concat(getExpiriesForMonth(y, m, 2)); // Tuesdays
-            sensexExpiries = sensexExpiries.concat(getExpiriesForMonth(y, m, 4)); // Thursdays
-        }
+
+    const curExpMonth = new Date(expStart.getTime());
+    while (curExpMonth <= expEnd) {
+        niftyExpiries = niftyExpiries.concat(getExpiriesForMonth(curExpMonth.getFullYear(), curExpMonth.getMonth(), 2)); // Tuesdays
+        sensexExpiries = sensexExpiries.concat(getExpiriesForMonth(curExpMonth.getFullYear(), curExpMonth.getMonth(), 4)); // Thursdays
+        curExpMonth.setMonth(curExpMonth.getMonth() + 1);
     }
     
     // Map each strategy to its nominal deployment dates (0_adjustment calendar strategies only)
@@ -306,8 +308,8 @@ function calculateDeploymentsForRange(startDate, endDate) {
                     shifted = true;
                 }
                 
-                // Only include if actual date is within our June-August 2026 range
-                if (actualDeploymentDate >= startDate && actualDeploymentDate <= endDate) {
+                // Include if actual deployment date is within the requested calculation range
+                if (actualDeploymentDate >= rangeStart && actualDeploymentDate <= rangeEnd) {
                     const exitRule = strategy.exit_rule || EXIT_RULES[strategy.id] || null;
                     const exitDate = calculateExitDate(actualDeploymentDate, expiry.actual, exitRule);
                     deployments.push({
@@ -593,6 +595,40 @@ let currentFlowMonth = initialNow.getMonth(); // Automatically picks August (7) 
 
 // Global deployments cache
 let allCalculatedDeployments = [];
+let calculatedRangeStart = null;
+let calculatedRangeEnd = null;
+
+function getDefaultDeploymentRange() {
+    const now = new Date();
+    const curYear = now.getFullYear();
+    return {
+        start: new Date(Math.min(2026, curYear - 1), 0, 1),
+        end: new Date(curYear + 1, 11, 31)
+    };
+}
+
+function recalculateDeployments(customStart, customEnd) {
+    const def = getDefaultDeploymentRange();
+    calculatedRangeStart = customStart || def.start;
+    calculatedRangeEnd = customEnd || def.end;
+    allCalculatedDeployments = calculateDeploymentsForRange(calculatedRangeStart, calculatedRangeEnd);
+    return allCalculatedDeployments;
+}
+
+function ensureDeploymentsForMonth(year, month) {
+    if (!Array.isArray(strategiesData) || strategiesData.length === 0) return;
+    const neededStart = new Date(year, month - 2, 1);
+    const neededEnd = new Date(year, month + 2, 0);
+    if (!calculatedRangeStart || !calculatedRangeEnd || neededStart < calculatedRangeStart || neededEnd > calculatedRangeEnd) {
+        const newStart = (!calculatedRangeStart || neededStart < calculatedRangeStart)
+            ? new Date(neededStart.getFullYear(), 0, 1)
+            : calculatedRangeStart;
+        const newEnd = (!calculatedRangeEnd || neededEnd > calculatedRangeEnd)
+            ? new Date(neededEnd.getFullYear() + 1, 11, 31)
+            : calculatedRangeEnd;
+        recalculateDeployments(newStart, newEnd);
+    }
+}
 let strategiesData = []; // Loaded dynamically from secure API
 let isAdminMode = false;
 let whitelistData = {};
@@ -777,10 +813,7 @@ document.addEventListener("DOMContentLoaded", async () => {
         return;
     }
     
-    const startDate = new Date(2026, 0, 1); // January 1, 2026
-    const endDate = new Date(2026, 11, 31); // December 31, 2026
-    
-    allCalculatedDeployments = calculateDeploymentsForRange(startDate, endDate);
+    recalculateDeployments();
     
     // Render initial view
     updateCalendars();
@@ -1150,6 +1183,8 @@ function updateCalendars() {
         if (prevTitle) prevTitle.innerText = `${monthNames[prevDate.getMonth()]} ${prevDate.getFullYear()} (Previous Month)`;
 
         // Render Current, Next, Previous month calendars dynamically
+        ensureDeploymentsForMonth(prevDate.getFullYear(), prevDate.getMonth());
+        ensureDeploymentsForMonth(nextDate.getFullYear(), nextDate.getMonth());
         renderCalendar("calendar-july", curYear, curMonth, allCalculatedDeployments, activeFilters);
         renderCalendar("calendar-august", nextDate.getFullYear(), nextDate.getMonth(), allCalculatedDeployments, activeFilters);
         renderCalendar("calendar-june", prevDate.getFullYear(), prevDate.getMonth(), allCalculatedDeployments, activeFilters);
@@ -1963,7 +1998,7 @@ async function saveStrategyForm(event) {
         if (response.ok) {
             showToast("Strategy saved successfully!");
             closeEditStrategyModal();
-            allCalculatedDeployments = calculateDeploymentsForRange(new Date(2026, 5, 1), new Date(2026, 7, 31));
+            recalculateDeployments(calculatedRangeStart, calculatedRangeEnd);
             updateCalendars();
         } else {
             showToast(resJson.error || "Save failed", true);
@@ -1993,7 +2028,7 @@ async function deleteStrategy(id) {
         });
         if (response.ok) {
             showToast("Strategy deleted!");
-            allCalculatedDeployments = calculateDeploymentsForRange(new Date(2026, 5, 1), new Date(2026, 7, 31));
+            recalculateDeployments(calculatedRangeStart, calculatedRangeEnd);
             updateCalendars();
         } else {
             showToast("Failed to delete strategy", true);
@@ -2694,7 +2729,7 @@ async function addNewHoliday() {
             document.getElementById("new-holiday-date").value = "";
             document.getElementById("new-holiday-name").value = "";
             await fetchAdminDbData();
-            allCalculatedDeployments = calculateDeploymentsForRange(new Date(2026, 5, 1), new Date(2026, 7, 31));
+            recalculateDeployments(calculatedRangeStart, calculatedRangeEnd);
             updateCalendars();
         } else {
             showToast("Failed to add holiday", true);
@@ -2721,7 +2756,7 @@ async function deleteHoliday(dateStr) {
         if (response.ok) {
             showToast("Holiday removed");
             await fetchAdminDbData();
-            allCalculatedDeployments = calculateDeploymentsForRange(new Date(2026, 5, 1), new Date(2026, 7, 31));
+            recalculateDeployments(calculatedRangeStart, calculatedRangeEnd);
             updateCalendars();
         } else {
             showToast("Failed to remove holiday", true);
@@ -2979,6 +3014,8 @@ function renderCapitalFlow() {
     
     const year = currentFlowYear;
     const month = currentFlowMonth;
+
+    ensureDeploymentsForMonth(year, month);
     
     const monthNames = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
     document.getElementById("flow-month-title").innerText = `${monthNames[month]} ${year} (Capital Flow)`;
@@ -3139,7 +3176,7 @@ function renderCapitalFlow() {
             const strategyDeployments = allCalculatedDeployments.filter(dep => {
                 if (dep.strategy.id !== strat.id) return false;
                 
-                const overlaps = dep.actualDate <= monthEnd && dep.exitDate >= monthStart;
+                const overlaps = dep.actualDate <= monthEnd && (dep.exitDate ? dep.exitDate >= monthStart : dep.actualDate >= monthStart);
                 if (!overlaps) return false;
                 
                 if (activeFilters.view === "deploy") {
@@ -3154,7 +3191,7 @@ function renderCapitalFlow() {
             // Draw bars
             strategyDeployments.forEach(dep => {
                 let startIdx = tradingDays.findIndex(d => formatDateString(d) === formatDateString(dep.actualDate));
-                let endIdx = tradingDays.findIndex(d => formatDateString(d) === formatDateString(dep.exitDate));
+                let endIdx = dep.exitDate ? tradingDays.findIndex(d => formatDateString(d) === formatDateString(dep.exitDate)) : startIdx;
                 
                 const finalStartIdx = startIdx !== -1 ? startIdx : 0;
                 const finalEndIdx = endIdx !== -1 ? endIdx : tradingDays.length - 1;
@@ -3198,7 +3235,7 @@ function renderCapitalFlow() {
                 barContainer.appendChild(bar);
                 
                 const deployLabel = dep.actualDate.toLocaleDateString("en-US", { month: "short", day: "numeric" });
-                const exitLabel = dep.exitDate.toLocaleDateString("en-US", { month: "short", day: "numeric" });
+                const exitLabel = dep.exitDate ? dep.exitDate.toLocaleDateString("en-US", { month: "short", day: "numeric" }) : "Expiry";
                 const deployTimeStr = strat.time ? ` (${strat.time.slice(0, 5)})` : "";
                 const exitTimeStr = (strat.exit && strat.exit.duration && strat.exit.duration.includes("9:30")) ? " (09:30 AM)" : 
                                     (strat.exit && strat.exit.duration && strat.exit.duration.includes("3:00")) ? " (03:00 PM)" : "";

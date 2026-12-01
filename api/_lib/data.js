@@ -266,6 +266,14 @@ module.exports = async (req, res) => {
             if (!holidaysData) {
                 holidaysData = await runHolidaysMigration();
             }
+
+            // Ensure baseline 2027 Republic Day holiday is present if not yet in KV
+            if (holidaysData && typeof holidaysData === 'object' && !holidaysData['2027-01-26']) {
+                holidaysData['2027-01-26'] = 'Republic Day';
+                try {
+                    await queryKV(['SET', 'holidays', JSON.stringify(holidaysData)]);
+                } catch (e) {}
+            }
         } catch (dbErr) {
             // Fallback to local files if database is not connected
             console.warn("DB connection failed, using local file fallbacks:", dbErr.message);

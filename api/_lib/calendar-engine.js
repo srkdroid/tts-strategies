@@ -24,7 +24,8 @@ const DEFAULT_HOLIDAYS_2026 = {
     "2026-10-20": "Dussehra",
     "2026-11-10": "Diwali-Balipratipada",
     "2026-11-24": "Prakash Gurpurb Sri Guru Nanak Dev",
-    "2026-12-25": "Christmas"
+    "2026-12-25": "Christmas",
+    "2027-01-26": "Republic Day"
 };
 
 function getHolidayOrWeekend(date, holidays = DEFAULT_HOLIDAYS_2026) {
@@ -88,6 +89,8 @@ const EXIT_RULES = {
     "monthly-hni-nifty":            { type: "nth_weekday_of_expiry_month", weekday: 5, n: 3 },
     "monthly-autopilot-finnifty":   { type: "next_weekday", weekday: 4 },
     "monthly-double-decker":        { type: "day_of_expiry_month", day: 12 },
+    "monthly-axis-fly-nifty":       { type: "day_of_expiry_month", day: 1 },
+    "monthly-iron-fly-nifty":       { type: "day_of_expiry_month", day: 1 },
     "biweekly-bwb-2":               { type: "next_weekday", weekday: 4 },
     "biweekly-broken-wing-3":       { type: "next_weekday", weekday: 2 },
     "biweekly-hni-4":               { type: "next_weekday", weekday: 5 },
@@ -106,6 +109,8 @@ const DEPLOY_RULES = {
     "monthly-hni-nifty":            { type: "preceding_month_friday", dte_min: 39, dte_max: 43 },
     "monthly-autopilot-finnifty":   { type: "expiry_offset", offset_days: -12, monthly_only: true },
     "monthly-double-decker":        { type: "preceding_month_friday", dte_min: 39, dte_max: 43 },
+    "monthly-axis-fly-nifty":       { type: "preceding_month_friday", dte_min: 39, dte_max: 46 },
+    "monthly-iron-fly-nifty":       { type: "preceding_month_friday", dte_min: 39, dte_max: 46 },
     "biweekly-bwb-2":               { type: "expiry_offset", offset_days: -12 },
     "biweekly-broken-wing-3":       { type: "expiry_offset", offset_days: -7 },
     "biweekly-hni-4":               { type: "expiry_offset", offset_days: -8 },
@@ -159,22 +164,24 @@ function calculateExitDate(deployDate, expiryDate, exitRule, holidays = DEFAULT_
 
 function calculateDeploymentsForRange(startDate, endDate, strategiesData, holidays = DEFAULT_HOLIDAYS_2026) {
     let deployments = [];
-    
-    const startYear = startDate ? startDate.getFullYear() : 2026;
-    const startMonth = startDate ? Math.max(0, startDate.getMonth() - 1) : 0;
-    const endYear = endDate ? endDate.getFullYear() : 2026;
-    const endMonth = endDate ? Math.min(11, endDate.getMonth() + 1) : 11;
-    
+
+    const now = new Date();
+    const rangeStart = startDate ? new Date(startDate.getTime()) : new Date(now.getFullYear(), 0, 1);
+    const rangeEnd = endDate ? new Date(endDate.getTime()) : new Date(now.getFullYear() + 1, 11, 31);
+
+    // Extend expiry generation window across year boundaries (-1 month to +2 months)
+    // so late-December deployments for Jan/Feb expiries are never truncated.
+    const expStart = new Date(rangeStart.getFullYear(), rangeStart.getMonth() - 1, 1);
+    const expEnd = new Date(rangeEnd.getFullYear(), rangeEnd.getMonth() + 2, 1);
+
     let niftyExpiries = [];
     let sensexExpiries = [];
-    
-    for (let y = startYear; y <= endYear; y++) {
-        const mStart = (y === startYear) ? startMonth : 0;
-        const mEnd = (y === endYear) ? endMonth : 11;
-        for (let m = mStart; m <= mEnd; m++) {
-            niftyExpiries = niftyExpiries.concat(getExpiriesForMonth(y, m, 2, holidays)); // Tuesdays
-            sensexExpiries = sensexExpiries.concat(getExpiriesForMonth(y, m, 4, holidays)); // Thursdays
-        }
+
+    const curExpMonth = new Date(expStart.getTime());
+    while (curExpMonth <= expEnd) {
+        niftyExpiries = niftyExpiries.concat(getExpiriesForMonth(curExpMonth.getFullYear(), curExpMonth.getMonth(), 2, holidays)); // Tuesdays
+        sensexExpiries = sensexExpiries.concat(getExpiriesForMonth(curExpMonth.getFullYear(), curExpMonth.getMonth(), 4, holidays)); // Thursdays
+        curExpMonth.setMonth(curExpMonth.getMonth() + 1);
     }
     
     const calendarStrategies = (strategiesData || []).filter(s => 
@@ -183,9 +190,9 @@ function calculateDeploymentsForRange(startDate, endDate, strategiesData, holida
 
     calendarStrategies.forEach(strategy => {
         const masterDeploy = DEPLOY_RULES[strategy.id] || (strategy.name ? DEPLOY_RULES[Object.keys(DEPLOY_RULES).find(k => k && strategy.name.toLowerCase().includes(k.replace(/^(monthly|biweekly|stbt)-/, '').replace(/-\d+$/, '')))] : null);
-        const deployRule = strategy.deploy_rule || masterDeploy;
+        const deployRule = masterDeploy || strategy.deploy_rule;
         const masterExit = EXIT_RULES[strategy.id] || (strategy.name ? EXIT_RULES[Object.keys(EXIT_RULES).find(k => k && strategy.name.toLowerCase().includes(k.replace(/^(monthly|biweekly|stbt)-/, '').replace(/-\d+$/, '')))] : null);
-        const exitRule = strategy.exit_rule || masterExit;
+        const exitRule = masterExit || strategy.exit_rule;
 
         const isSensex = (strategy.index || '').includes("Sensex");
         const expiries = isSensex ? sensexExpiries : niftyExpiries;
@@ -196,23 +203,32 @@ function calculateDeploymentsForRange(startDate, endDate, strategiesData, holida
             if (deployRule) {
                 if (deployRule.type === "expiry_offset") {
                     if (!deployRule.monthly_only || expiry.isMonthly) {
-                        nominalDate = new Date(expiry.actual.getTime());
+                        const targetExpiry = expiry.original || expiry.actual;
+                        nominalDate = new Date(targetExpiry.getTime());
                         nominalDate.setDate(nominalDate.getDate() + deployRule.offset_days);
                     }
                 } else if (deployRule.type === "preceding_month_friday") {
                     if (expiry.isMonthly) {
-                        let expMonth = expiry.actual.getMonth();
-                        let expYear = expiry.actual.getFullYear();
-                        let dTemp = new Date(expYear, expMonth - 1, 1);
-                        while (dTemp.getMonth() === (expMonth - 1 + 12) % 12) {
-                            if (dTemp.getDay() === 5) {
-                                let diff = Math.round((expiry.actual - dTemp) / (1000 * 60 * 60 * 24));
-                                if (diff >= deployRule.dte_min && diff <= deployRule.dte_max) {
-                                    nominalDate = new Date(dTemp.getTime());
-                                    break;
-                                }
-                            }
+                        const targetExpiry = expiry.original || expiry.actual;
+                        const expMonth = targetExpiry.getMonth();
+                        const expYear = targetExpiry.getFullYear();
+                        const precMonth = (expMonth - 1 + 12) % 12;
+                        const precYear = expMonth === 0 ? expYear - 1 : expYear;
+                        const fridays = [];
+                        let dTemp = new Date(precYear, precMonth, 1);
+                        while (dTemp.getMonth() === precMonth) {
+                            if (dTemp.getDay() === 5) fridays.push(new Date(dTemp));
                             dTemp.setDate(dTemp.getDate() + 1);
+                        }
+                        const candidates = fridays.slice(1);
+                        for (const fri of candidates) {
+                            const diff = Math.round((targetExpiry - fri) / (1000 * 60 * 60 * 24));
+                            if (diff <= deployRule.dte_max) {
+                                if (diff >= deployRule.dte_min) {
+                                    nominalDate = new Date(fri);
+                                }
+                                break;
+                            }
                         }
                     }
                 }
@@ -228,7 +244,7 @@ function calculateDeploymentsForRange(startDate, endDate, strategiesData, holida
                     shifted = true;
                 }
                 
-                if (actualDeploymentDate >= startDate && actualDeploymentDate <= endDate) {
+                if (actualDeploymentDate >= rangeStart && actualDeploymentDate <= rangeEnd) {
                     const exitDate = calculateExitDate(actualDeploymentDate, expiry.actual, exitRule, holidays);
                     deployments.push({
                         strategy: strategy,
