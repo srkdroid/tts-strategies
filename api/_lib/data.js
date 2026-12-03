@@ -178,6 +178,59 @@ module.exports = async (req, res) => {
                 }
             }
 
+            // Automatic Migration: Rename "Broken Wing" -> "Sensex Raise Ratio" and sync Raise Ratio rules in Redis KV
+            if (Array.isArray(strategiesData)) {
+                let raiseRatioUpdated = false;
+                strategiesData.forEach(s => {
+                    if (s && (s.id === 'biweekly-broken-wing-3' || s.name === 'Broken Wing')) {
+                        const needsUpdate = s.name !== 'Sensex Raise Ratio' ||
+                            !s.exit || s.exit.target === '0.6 % Profit' ||
+                            (s.exit_rule && s.exit_rule.type === 'next_weekday');
+                        if (needsUpdate) {
+                            s.id = 'biweekly-broken-wing-3';
+                            s.name = 'Sensex Raise Ratio';
+                            s.index = 'Sensex (Expiry Thur)';
+                            s.rounding_step = 500;
+                            s.expiry = 'Weekly';
+                            s.dte = '7 DTE';
+                            s.day = 'Thur';
+                            s.time = '15:30:00';
+                            s.type = 'PE Only';
+                            s.setup = {
+                                PE: ['Buy 1 ATM-500', 'Sell 2 ATM-1000', 'Buy 1 ATM-2000'],
+                                notes: "1) Pick only 500-multiple strikes (1:2:1 Put Ratio). 2) Keep 1st Buy Put ~400–500 pts below spot via ATM rounding (e.g., if Spot 73,500–73,900 use 73,500; for PE round down to lower 500-multiple). 3) Skip entire week if any market holiday or major event (Budget/Election) occurs. 4) Fallback entry 3:15–3:20 PM if market close reverts to 3:30 PM."
+                            };
+                            s.strike_example = {
+                                ATM: 87000,
+                                notes: "If ATM is not a multiple of 500, round down to the lower 500-multiple for PE to stay further OTM (e.g., Spot 87,300 -> 87,000 base)",
+                                PE: ['Buy 1 86500 PE', 'Sell 2 86000 PE', 'Buy 1 85000 PE']
+                            };
+                            s.conditions = {
+                                credit_range: '-0.3 % (Max Debit) to +0.5 % (Max Credit)',
+                                refine_credit: 'If Credit > 0.5%, shift all legs 500 points further OTM until <= 0.5%. Do not deploy if Net Debit > 0.3%. Skip entire week on any market holiday or major event (Budget/Election).'
+                            };
+                            s.exit = {
+                                target: '1.0 % Profit (Book >= 0.8% same-day)',
+                                sl: '1.0 % Loss',
+                                market_move: '1) 1st Buy leg breached on Friday + negative MTM -> Exit immediately (if Mon+ -> Hold till 1% SL). 2) Sell leg breached anytime -> Exit immediately regardless of MTM.',
+                                duration: '7 Days (Hold till Weekly Expiry; exit same-day if MTM >= 0.8%, no overnight carry)'
+                            };
+                            s.deploy_rule = { type: 'expiry_offset', offset_days: -7, monthly_only: false };
+                            s.exit_rule = { type: 'before_expiry', days: 0 };
+                            raiseRatioUpdated = true;
+                        }
+                    }
+                });
+                if (raiseRatioUpdated) {
+                    try {
+                        await queryKV(['SET', 'strategies', JSON.stringify(strategiesData)]);
+                        console.log("Updated 'Broken Wing' -> 'Sensex Raise Ratio' in Redis KV");
+                    } catch (e) {
+                        console.error("Failed to persist Sensex Raise Ratio migration:", e);
+                    }
+                }
+            }
+
             // Automatic Migration: Rename "Iron Fly - Nifty" to "Axis Fly - Nifty"
             if (Array.isArray(strategiesData)) {
                 let renamed = false;

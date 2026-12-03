@@ -48,7 +48,8 @@ const EXIT_RULES = {
     "monthly-axis-fly-nifty":       { type: "day_of_expiry_month", day: 1 },
     "monthly-iron-fly-nifty":       { type: "day_of_expiry_month", day: 1 },
     "biweekly-bwb-2":               { type: "next_weekday", weekday: 4 },
-    "biweekly-broken-wing-3":       { type: "next_weekday", weekday: 2 },
+    "biweekly-broken-wing-3":       { type: "before_expiry", days: 0 },
+    "biweekly-raise-ratio-3":       { type: "before_expiry", days: 0 },
     "biweekly-hni-4":               { type: "next_weekday", weekday: 5 },
     "biweekly-blazeBF-1":           { type: "next_weekday", weekday: 5 },
     "stbt-nifty-3d-ladder-2":       { type: "next_weekday", weekday: 5 },
@@ -69,6 +70,7 @@ const DEPLOY_RULES = {
     "monthly-iron-fly-nifty":       { type: "preceding_month_friday", dte_min: 39, dte_max: 46 },
     "biweekly-bwb-2":               { type: "expiry_offset", offset_days: -12 },
     "biweekly-broken-wing-3":       { type: "expiry_offset", offset_days: -7 },
+    "biweekly-raise-ratio-3":       { type: "expiry_offset", offset_days: -7 },
     "biweekly-hni-4":               { type: "expiry_offset", offset_days: -8 },
     "biweekly-blazeBF-1":           { type: "expiry_offset", offset_days: -8 },
     "stbt-nifty-3d-ladder-2":       { type: "expiry_offset", offset_days: -5 },
@@ -164,6 +166,10 @@ function calculateDeploymentsForRange(startDate, endDate) {
             if (strategy.id === 'monthly-iron-fly-nifty') {
                 strategy.id = 'monthly-axis-fly-nifty';
             }
+        }
+        // In-memory rename for Broken Wing -> Sensex Raise Ratio
+        if (strategy.name === 'Broken Wing' || strategy.id === 'biweekly-broken-wing-3') {
+            strategy.name = 'Sensex Raise Ratio';
         }
 
         // Auto-heal: master DEPLOY_RULES/EXIT_RULES are always authoritative.
@@ -264,7 +270,7 @@ function calculateDeploymentsForRange(startDate, endDate) {
                     if (strategy.name === "BWB") {
                         nominalDate = new Date(targetExpiry.getTime());
                         nominalDate.setDate(nominalDate.getDate() - 12);
-                    } else if (strategy.name === "Broken Wing") {
+                    } else if (strategy.name === "Broken Wing" || strategy.name === "Sensex Raise Ratio" || strategy.id === "biweekly-broken-wing-3") {
                         nominalDate = new Date(targetExpiry.getTime());
                         nominalDate.setDate(nominalDate.getDate() - 7);
                     } else if (strategy.name === "HNI" || strategy.name === "Blaze Butterfly" || strategy.name === "Blaze BF (Nifty)" || strategy.id === "biweekly-blazeBF-1") {
@@ -677,6 +683,10 @@ document.addEventListener("DOMContentLoaded", async () => {
                     if (strat.id === 'monthly-iron-fly-nifty') {
                         strat.id = 'monthly-axis-fly-nifty';
                     }
+                }
+                // In-memory rename for Broken Wing -> Sensex Raise Ratio
+                if (strat.name === 'Broken Wing' || strat.id === 'biweekly-broken-wing-3') {
+                    strat.name = 'Sensex Raise Ratio';
                 }
                 const normName = normalizeStrategyKey(strat.name);
                 const deployKey = Object.keys(DEPLOY_RULES).find(k => {

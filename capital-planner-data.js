@@ -65,7 +65,7 @@ const capitalPlannerMasterData = {
             avgCapitalPct: 24,
             targetDeployPct: [40, 60, 20, 0, 0],
             defaultWinRate: 75,
-            maxPotentialPct: 1.08, // 1.08% of total capital
+            maxPotentialPct: 1.20, // 1.20% of total capital
             remarks: "Deploy 1–2 qualifying strategies.",
             strategies: [
                 {
@@ -94,11 +94,11 @@ const capitalPlannerMasterData = {
                 },
                 {
                     appStrategyId: "biweekly-broken-wing-3",
-                    displayName: "Broken Wing",
+                    displayName: "Sensex Raise Ratio",
                     cycleLabel: "Thursday Expiry",
                     allocationW: [0, 0, 0, 0, 0],
-                    targetSlPct: 0.6,
-                    maxProfitPct: 0.18
+                    targetSlPct: 1.0,
+                    maxProfitPct: 0.30
                 }
             ]
         },

@@ -416,24 +416,25 @@ const strategiesData = [
     {
         "id": "biweekly-broken-wing-3",
         "sheet": "BiWkly",
-        "name": "Broken Wing",
-        "index": "Sensex (Exp Thur)",
+        "name": "Sensex Raise Ratio",
+        "index": "Sensex (Expiry Thur)",
+        "rounding_step": 500,
         "expiry": "Weekly",
-        "dte": "Previous Expiry day",
+        "dte": "7 DTE",
         "day": "Thur",
         "time": "15:30:00",
         "type": "PE Only",
         "setup": {
             "PE": [
-                "Buy 1  ATM-500",
-                "Sell 2  ATM-1000",
-                "Buy 1  ATM-2000"
+                "Buy 1 ATM-500",
+                "Sell 2 ATM-1000",
+                "Buy 1 ATM-2000"
             ],
-            "notes": "1) pick only multiple of 500 strikes"
+            "notes": "1) Pick only 500-multiple strikes (1:2:1 Put Ratio). 2) Keep 1st Buy Put ~400–500 pts below spot via ATM rounding (e.g., if Spot 73,500–73,900 use 73,500; for PE round down to lower 500-multiple). 3) Skip entire week if any market holiday or major event (Budget/Election) occurs. 4) Fallback entry 3:15–3:20 PM if market close reverts to 3:30 PM."
         },
         "strike_example": {
             "ATM": 87000,
-            "notes": "2) if ATM is not at multiple of 500 then consider next closest multiple of 500 as ATM",
+            "notes": "If ATM is not a multiple of 500, round down to the lower 500-multiple for PE to stay further OTM (e.g., Spot 87,300 -> 87,000 base)",
             "PE": [
                 "Buy 1 86500 PE",
                 "Sell 2 86000 PE",
@@ -441,14 +442,14 @@ const strategiesData = [
             ]
         },
         "conditions": {
-            "credit_range": "-0.3 % (Debit) to +0.5 % (Credit)",
-            "refine_credit": "If Credit > 0.5% then shift all legs by 500 points further OTM, and check if credit is <= 0.5%"
+            "credit_range": "-0.3 % (Max Debit) to +0.5 % (Max Credit)",
+            "refine_credit": "If Credit > 0.5%, shift all legs 500 points further OTM until <= 0.5%. Do not deploy if Net Debit > 0.3%. Skip entire week on any market holiday or major event (Budget/Election)."
         },
         "exit": {
-            "target": "0.6 % Profit",
+            "target": "1.0 % Profit (Book >= 0.8% same-day)",
             "sl": "1.0 % Loss",
-            "market_move": "Market crosses sell leg strike",
-            "duration": "Max 3 trading sessions, Tue 3:15"
+            "market_move": "1) 1st Buy leg breached on Friday + negative MTM -> Exit immediately (if Mon+ -> Hold till 1% SL). 2) Sell leg breached anytime -> Exit immediately regardless of MTM.",
+            "duration": "7 Days (Hold till Weekly Expiry; exit same-day if MTM >= 0.8%, no overnight carry)"
         },
         "deploy_rule": {
             "type": "expiry_offset",
@@ -456,8 +457,8 @@ const strategiesData = [
             "monthly_only": false
         },
         "exit_rule": {
-            "type": "next_weekday",
-            "weekday": 2
+            "type": "before_expiry",
+            "days": 0
         }
     },
     {
